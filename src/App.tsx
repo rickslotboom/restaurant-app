@@ -179,7 +179,7 @@ const handleMergeTable = async (fromTable: string, toTable: string) => {
       });
       return newid;
     }
-    setSplitTable(null);
+  
   } catch (err) {
     console.error("Split error:", err);
     alert("Er ging iets mis bij het splitsen: " + (err as Error).message);
