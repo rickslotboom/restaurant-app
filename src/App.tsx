@@ -183,6 +183,7 @@ const handleMergeTable = async (fromTable: string, toTable: string) => {
   } catch (err) {
     console.error("Split error:", err);
     alert("Er ging iets mis bij het splitsen: " + (err as Error).message);
+    return "";
   }
 };
 
