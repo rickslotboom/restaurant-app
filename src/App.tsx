@@ -123,15 +123,16 @@ const handleMergeTable = async (fromTable: string, toTable: string) => {
   method: "cash" | "pin",
   tip: number,
   discountAmount: number
-) => {
-  if (!splitTable) return;
+): Promise<string> => {
+  if (!splitTable) return "";
   const order = orders.find(
     (o) => o.table === splitTable && o.status !== "Betaald"
   );
-  if (!order) return;
-  try {
+  if (!order) return "";
+  try { 
     if (remainingItems.length === 0) {
       await updateOrderStatus(order.id, "Betaald");
+      return order.id;
     } else {
       const paidItems = order.items.flatMap((item) => {
   const remainQty = remainingItems.find(r => r.dishId === item.dishId)?.qty ?? 0;
@@ -164,9 +165,9 @@ const handleMergeTable = async (fromTable: string, toTable: string) => {
 
       await updateOrderItems(order.id, remainingItems);
       
-      await addOrder({
+      const newid = await addOrder({
         table: order.table,
-        status: "Betaald",
+        status: "Open",
         waiter: order.waiter ?? "Onbekend",
         timestamp: Date.now(),
         items: paidItems,
@@ -176,7 +177,7 @@ const handleMergeTable = async (fromTable: string, toTable: string) => {
         paidAt: Date.now(),
         discountAmount,
       });
-
+      return newid;
     }
     setSplitTable(null);
   } catch (err) {

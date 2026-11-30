@@ -23,7 +23,7 @@ import { Order, OrderItem, OrderStatus } from "../types";
  
 type OrdersContextValue = {
   orders: Order[];
-  addOrder: (order: Omit<Order, "id">) => Promise<void>;
+  addOrder: (order: Omit<Order, "id">) => Promise<string>;
   updateOrderStatus: (id: string, status: OrderStatus) => Promise<void>;
   updateOrderItems: (id: string, items: OrderItem[]) => Promise<void>;
   updateOrderTable: (id: string, table: string) => Promise<void>;
@@ -134,12 +134,13 @@ export const OrdersProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       return `${yearMonth}-${String(newCount).padStart(5, "0")}`;
     });
  
-    await addDoc(collection(db, "orders"), {
+ const ref = await addDoc(collection(db, "orders"), {
       ...order,
       orderNumber,
       createdAt: serverTimestamp(),
       timestamp: Date.now(),
     });
+    return ref.id;
   };
  
   const updateOrderStatus = async (id: string, status: OrderStatus) => {

@@ -5,7 +5,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 
 type Props = {
   order: Order;
-  onConfirm: (remainingItems: OrderItem[], method: "cash" | "pin", tip: number, discountAmount: number) => void;
+  onConfirm: (remainingItems: OrderItem[], method: "cash" | "pin", tip: number, discountAmount: number) => Promise<string>;
   onCancel: () => void;
 };
 
@@ -27,6 +27,8 @@ export default function SplitPaymentModal({ order, onConfirm, onCancel }: Props)
   const [customTip, setCustomTip] = useState<string>("");
   const [selectedMethod, setSelectedMethod] = useState<"cash" | "pin" | null>(null);
   const [pinError, setPinError] = useState<string | null>(null);
+  // ✅ NIEUW: opslaan van het nieuwe split-order id
+  const [splitOrderId, setSplitOrderId] = useState<string | null>(null);
 
   const [lines, setLines] = useState<SplitLine[]>(() =>
     order.items.flatMap((item) =>
@@ -87,37 +89,23 @@ export default function SplitPaymentModal({ order, onConfirm, onCancel }: Props)
   const origSubtotal = selectedLines.reduce((sum, l) => sum + lineFullPrice(l), 0);
   const savings = origSubtotal - total;
 
-  // ── Luister naar Firestore order-status wijzigingen bij pin-betaling ──
+  // ✅ GEWIJZIGD: luistert nu op splitOrderId i.p.v. order.id
+  // en roept onCancel() aan i.p.v. opnieuw onConfirm
   useEffect(() => {
-  if (step !== "waiting") return;
+    if (step !== "waiting" || !splitOrderId) return;
 
-  const unsubscribe = onSnapshot(doc(db, "orders", order.id), (snapshot) => {
-    const data = snapshot.data();
-    if (data?.status === "Betaald") {
-      const unselectedLines = lines.filter((l) => !l.selected);
-      const remainingMap: Record<string, OrderItem> = {};
-      unselectedLines.forEach((line) => {
-        if (remainingMap[line.dishId]) {
-          remainingMap[line.dishId].qty += 1;
-        } else {
-          remainingMap[line.dishId] = {
-            dishId: line.dishId,
-            name: line.name,
-            price: line.price,
-            qty: 1,
-            modifiers: line.modifiers,
-          };
-        }
-      });
-            onConfirm(Object.values(remainingMap), "pin", tipAmount, savings);
-    } else if (data?.sumupStatus === "failed" || data?.sumupStatus === "cancelled") {
-      setPinError("Betaling mislukt of geweigerd. Probeer opnieuw.");
-      setStep("method");
-    }
-  });
+    const unsubscribe = onSnapshot(doc(db, "orders", splitOrderId), (snapshot) => {
+      const data = snapshot.data();
+      if (data?.status === "Betaald") {
+        onCancel();
+      } else if (data?.sumupStatus === "failed" || data?.sumupStatus === "cancelled") {
+        setPinError("Betaling mislukt of geweigerd. Probeer opnieuw.");
+        setStep("method");
+      }
+    });
 
-  return () => unsubscribe();
-}, [step, order.id, tipAmount, lines, onConfirm, savings]);
+    return () => unsubscribe();
+  }, [step, splitOrderId, tipAmount, lines, onCancel, savings]);
 
   const handleCashConfirm = () => {
     const unselectedLines = lines.filter((l) => !l.selected);
@@ -135,51 +123,67 @@ export default function SplitPaymentModal({ order, onConfirm, onCancel }: Props)
         };
       }
     });
-     onConfirm(Object.values(remainingMap), "cash", tipAmount, savings);
+    onConfirm(Object.values(remainingMap), "cash", tipAmount, savings);
   };
 
- const handlePinClick = async () => {
-  setPinError(null);
-  setStep("waiting");
+  // ✅ GEWIJZIGD: roept eerst onConfirm aan om het nieuwe order-id te krijgen,
+  // stuurt dat id naar SumUp, en luistert daar ook op via onSnapshot
+  const handlePinClick = async () => {
+    setPinError(null);
 
-  try {
-    const totalWithTip = total + tipAmount;
+    try {
+      const remainingMap: Record<string, OrderItem> = {};
+      lines.filter(l => !l.selected).forEach((line) => {
+        if (remainingMap[line.dishId]) remainingMap[line.dishId].qty += 1;
+        else remainingMap[line.dishId] = {
+          dishId: line.dishId,
+          name: line.name,
+          price: line.price,
+          qty: 1,
+          modifiers: line.modifiers,
+        };
+      });
 
-    const response = await fetch("/api/sumup-checkout", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        orderId: order.id,
-        amount: parseFloat(totalWithTip.toFixed(2)),
-        description: `Tafel ${order.table} (deel)`,
-      }),
-    });
+      const newId = await onConfirm(Object.values(remainingMap), "pin", tipAmount, savings);
+      setSplitOrderId(newId);
+      setStep("waiting");
 
-    const data = await response.json();
+      const totalWithTip = total + tipAmount;
 
-    if (!response.ok || !data.success) {
-      throw new Error(data.error || "Betaling aanmaken mislukt");
+      const response = await fetch("/api/sumup-checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: newId, // ✅ nieuw order-id, niet meer order.id
+          amount: parseFloat(totalWithTip.toFixed(2)),
+          description: `Tafel ${order.table} (deel)`,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Betaling aanmaken mislukt");
+      }
+
+    } catch (error: any) {
+      console.error("[PaymentModal] Pin fout:", error.message);
+
+      const terminalToontBedrag = window.confirm(
+        "Er was een verbindingsprobleem. Toont de terminal al een bedrag?\n\n" +
+        "✅ OK = Ja, terminal toont bedrag (wacht op betaling)\n" +
+        "❌ Annuleren = Nee, opnieuw proberen"
+      );
+
+      if (terminalToontBedrag) {
+        setStep("waiting");
+      } else {
+        setPinError(error.message || "Er ging iets mis. Probeer opnieuw.");
+        setStep("method");
+      }
     }
+  };
 
-  } catch (error: any) {
-  console.error("[PaymentModal] Pin fout:", error.message);
-  
-  // Vraag of de terminal al een bedrag toont — de betaling kan toch zijn doorgekomen
-  const terminalToontBedrag = window.confirm(
-    "Er was een verbindingsprobleem. Toont de terminal al een bedrag?\n\n" +
-    "✅ OK = Ja, terminal toont bedrag (wacht op betaling)\n" +
-    "❌ Annuleren = Nee, opnieuw proberen"
-  );
-  
-  if (terminalToontBedrag) {
-    // Betaling is toch doorgekomen — wachtstatus tonen
-    setStep("waiting");
-  } else {
-    setPinError(error.message || "Er ging iets mis. Probeer opnieuw.");
-    setStep("method");
-  }
-}
-};
   const discBtnStyle = (active: boolean): React.CSSProperties => ({
     padding: "0.35rem 0.6rem", borderRadius: "8px",
     border: `2px solid ${active ? "#2196F3" : "#ccc"}`,
@@ -204,7 +208,6 @@ export default function SplitPaymentModal({ order, onConfirm, onCancel }: Props)
       }}>
         <h3 style={{ marginTop: 0 }}>Splits rekening — Tafel {order.table}</h3>
 
-        {/* ── WACHTEN OP BETALING ── */}
         {step === "waiting" && (
           <div style={{ textAlign: "center", padding: "2rem 0" }}>
             <div style={{ fontSize: "3rem", marginBottom: "1rem" }}>💳</div>
@@ -216,24 +219,23 @@ export default function SplitPaymentModal({ order, onConfirm, onCancel }: Props)
               Vraag de klant zijn pas of telefoon tegen de terminal te houden.
             </p>
             <button onClick={async () => {
-  try {
-    await fetch("/api/sumup-cancel", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderId: order.id }),
-    });
-  } catch (e) {
-    console.error("Annuleren mislukt:", e);
-  }
-  onCancel();
-}} style={{
-  background: "#eee", border: "none", padding: "0.5rem 1rem",
-  borderRadius: "8px", cursor: "pointer", fontSize: "0.9rem",
-}}>Annuleren</button>
+              try {
+                await fetch("/api/sumup-cancel", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ orderId: splitOrderId ?? order.id }),
+                });
+              } catch (e) {
+                console.error("Annuleren mislukt:", e);
+              }
+              onCancel();
+            }} style={{
+              background: "#eee", border: "none", padding: "0.5rem 1rem",
+              borderRadius: "8px", cursor: "pointer", fontSize: "0.9rem",
+            }}>Annuleren</button>
           </div>
         )}
 
-        {/* STAP 1: Selecteer items */}
         {step === "select" && (
           <>
             <p style={{ color: "#555", fontSize: "0.9rem", marginBottom: "1rem" }}>
@@ -292,7 +294,6 @@ export default function SplitPaymentModal({ order, onConfirm, onCancel }: Props)
           </>
         )}
 
-        {/* STAP 2: Korting */}
         {step === "discount" && (
           <>
             <p style={{ fontWeight: "bold", marginBottom: "0.5rem" }}>Korting per gerecht:</p>
@@ -390,7 +391,6 @@ export default function SplitPaymentModal({ order, onConfirm, onCancel }: Props)
           </>
         )}
 
-        {/* STAP 3: Betaalmethode */}
         {step === "method" && (
           <>
             <p style={{ fontWeight: "bold", marginBottom: "0.5rem" }}>Overzicht:</p>
@@ -437,15 +437,15 @@ export default function SplitPaymentModal({ order, onConfirm, onCancel }: Props)
             <p style={{ marginBottom: "0.5rem", fontWeight: "bold" }}>Betaalmethode:</p>
             <div style={{ display: "flex", gap: "1rem", marginBottom: "1rem" }}>
               <button onClick={() => { setSelectedMethod("cash"); setStep("tip"); }} style={{
-  flex: 1, background: "#4CAF50", color: "white",
-  border: "none", padding: "0.75rem", borderRadius: "8px",
-  cursor: "pointer", fontSize: "1rem",
-}}>💵 Cash</button>
-<button onClick={() => { setSelectedMethod("pin"); setStep("tip"); }} style={{
-  flex: 1, background: "#2196F3", color: "white",
-  border: "none", padding: "0.75rem", borderRadius: "8px",
-  cursor: "pointer", fontSize: "1rem",
-}}>💳 Pin</button>
+                flex: 1, background: "#4CAF50", color: "white",
+                border: "none", padding: "0.75rem", borderRadius: "8px",
+                cursor: "pointer", fontSize: "1rem",
+              }}>💵 Cash</button>
+              <button onClick={() => { setSelectedMethod("pin"); setStep("tip"); }} style={{
+                flex: 1, background: "#2196F3", color: "white",
+                border: "none", padding: "0.75rem", borderRadius: "8px",
+                cursor: "pointer", fontSize: "1rem",
+              }}>💳 Pin</button>
             </div>
             <button onClick={() => setStep("discount")} style={{
               width: "100%", background: "#eee", border: "none",
@@ -458,7 +458,6 @@ export default function SplitPaymentModal({ order, onConfirm, onCancel }: Props)
           </>
         )}
 
-        {/* STAP 4: Fooi (alleen bij cash) */}
         {step === "tip" && (
           <>
             <p style={{ fontWeight: "bold", marginBottom: "0.5rem" }}>Fooi toevoegen?</p>
@@ -477,8 +476,8 @@ export default function SplitPaymentModal({ order, onConfirm, onCancel }: Props)
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "1rem" }}>
               <label style={{ fontSize: "0.9rem" }}>Totaal incl. fooi:</label>
-<input type="number" min={total} step="0.50" placeholder={"€ " + total.toFixed(2)} value={customTip}
-  onChange={e => { setCustomTip(e.target.value); setTipAmount(Math.max(0, (parseFloat(e.target.value) || 0) - total)); }}
+              <input type="number" min={total} step="0.50" placeholder={"€ " + total.toFixed(2)} value={customTip}
+                onChange={e => { setCustomTip(e.target.value); setTipAmount(Math.max(0, (parseFloat(e.target.value) || 0) - total)); }}
                 style={{ width: "80px", padding: "0.4rem", borderRadius: "6px", border: "1px solid #ccc", fontSize: "0.95rem" }} />
             </div>
 
@@ -500,35 +499,40 @@ export default function SplitPaymentModal({ order, onConfirm, onCancel }: Props)
             </div>
 
             {selectedMethod === "cash" ? (
-  <button onClick={handleCashConfirm} style={{
-    width: "100%", background: "#4CAF50", color: "white",
-    border: "none", padding: "0.75rem", borderRadius: "8px",
-    cursor: "pointer", fontSize: "1rem", fontWeight: "bold", marginBottom: "0.5rem",
-  }}>✅ Bevestig betaling</button>
-) : (
-  <button onClick={handlePinClick} style={{
-    width: "100%", background: "#2196F3", color: "white",
-    border: "none", padding: "0.75rem", borderRadius: "8px",
-    cursor: "pointer", fontSize: "1rem", fontWeight: "bold", marginBottom: "0.5rem",
-  }}>💳 Betalen via terminal</button>
-)}
+              <button onClick={handleCashConfirm} style={{
+                width: "100%", background: "#4CAF50", color: "white",
+                border: "none", padding: "0.75rem", borderRadius: "8px",
+                cursor: "pointer", fontSize: "1rem", fontWeight: "bold", marginBottom: "0.5rem",
+              }}>✅ Bevestig betaling</button>
+            ) : (
+              <button onClick={handlePinClick} style={{
+                width: "100%", background: "#2196F3", color: "white",
+                border: "none", padding: "0.75rem", borderRadius: "8px",
+                cursor: "pointer", fontSize: "1rem", fontWeight: "bold", marginBottom: "0.5rem",
+              }}>💳 Betalen via terminal</button>
+            )}
             <button onClick={() => setStep("method")} style={{
               width: "100%", background: "#eee", border: "none",
               padding: "0.5rem", borderRadius: "8px", cursor: "pointer", marginBottom: "0.5rem",
             }}>← Terug</button>
             <button onClick={async () => {
-  try {
-    await fetch("/api/sumup-cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId: order.id }) });
-  } catch (e) {
-    console.error("Annuleren mislukt:", e);
-  }
-  onCancel();
-}} style={{
-  background: "#eee", border: "none", padding: "0.5rem 1rem",
-  borderRadius: "8px", cursor: "pointer", fontSize: "0.9rem",
-}}>
-  Annuleren
-</button>
+              try {
+                await fetch("/api/sumup-cancel", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  // ✅ ook hier splitOrderId gebruiken als die er al is
+                  body: JSON.stringify({ orderId: splitOrderId ?? order.id }),
+                });
+              } catch (e) {
+                console.error("Annuleren mislukt:", e);
+              }
+              onCancel();
+            }} style={{
+              background: "#eee", border: "none", padding: "0.5rem 1rem",
+              borderRadius: "8px", cursor: "pointer", fontSize: "0.9rem",
+            }}>
+              Annuleren
+            </button>
           </>
         )}
       </div>
