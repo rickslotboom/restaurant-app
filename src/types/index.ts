@@ -42,7 +42,6 @@ export type OrderItem = {
     price: number;
   }[];
   discount?: DiscountPercentage;
-  skipKitchenPrint?: boolean;
 };
 
 export type Order = {
@@ -60,4 +59,5 @@ export type Order = {
   paidTotal?: number;
   paidAt?: number;
   discountAmount?: number;
+  skipKitchenPrint?: boolean;
 };
