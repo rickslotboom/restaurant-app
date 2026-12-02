@@ -176,6 +176,7 @@ const handleMergeTable = async (fromTable: string, toTable: string) => {
         paidTotal,
         paidAt: Date.now(),
         discountAmount,
+        skipKitchenPrint: true,
       });
       return newid;
     }

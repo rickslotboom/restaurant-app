@@ -2,7 +2,8 @@
   "ExpandedNodes": [
     "",
     "\\components",
-    "\\hooks"
+    "\\hooks",
+    "\\types"
   ],
   "SelectedNode": "\\App.tsx",
   "PreviewInSolutionExplorer": false
