@@ -70,7 +70,7 @@ export default function PaymentModal({ order, onConfirm, onCancel }: Props) {
   };
 
   const handleCashConfirm = () => {
-    onConfirm(order.id, "cash", tipAmount, total, totalDiscountAmount);
+    onConfirm(order.id, "cash", 0, total, totalDiscountAmount);
   };
 
   const handlePinClick = async () => {
@@ -351,40 +351,44 @@ export default function PaymentModal({ order, onConfirm, onCancel }: Props) {
         )}
 
         {/* ── STAP 3: FOOI ── */}
-        {paymentStep === "tip" && (
+                {paymentStep === "tip" && (
           <>
             <p style={{ fontWeight: "bold", marginBottom: "0.5rem" }}>Overzicht:</p>
             <ItemOverview showDiscount />
 
-            <p style={{ fontWeight: "bold", marginBottom: "0.5rem" }}>Fooi toevoegen?</p>
-            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
-              {tipOptions.map((t) => (
-                <button key={t} onClick={() => { setTipAmount(t); setCustomTip(""); }}
-                  style={{
-                    padding: "0.5rem 0.75rem", borderRadius: "8px", border: "2px solid",
-                    borderColor: tipAmount === t && customTip === "" ? "#2196F3" : "#ccc",
-                    background: tipAmount === t && customTip === "" ? "#e3f2fd" : "#fff",
-                    cursor: "pointer", fontWeight: "bold",
-                  }}>
-                  {t === 0 ? "Geen fooi" : `€${t}`}
-                </button>
-              ))}
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "1rem" }}>
-              <label style={{ fontSize: "0.9rem" }}>Totaal incl. fooi:</label>
-              <input
-                type="number"
-                min={total}
-                step="0.50"
-              placeholder={"€ " + total.toFixed(2)}
-                value={customTip}
-                onChange={e => {
-                  setCustomTip(e.target.value);
-                  setTipAmount(Math.max(0, (parseFloat(e.target.value) || 0) - total));
-                }}
-                style={{ width: "90px", padding: "0.4rem", borderRadius: "6px", border: "1px solid #ccc", fontSize: "0.95rem" }}
-              />
-            </div>
+            {selectedMethod === "pin" && (
+              <>
+                <p style={{ fontWeight: "bold", marginBottom: "0.5rem" }}>Fooi toevoegen?</p>
+                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
+                  {tipOptions.map((t) => (
+                    <button key={t} onClick={() => { setTipAmount(t); setCustomTip(""); }}
+                      style={{
+                        padding: "0.5rem 0.75rem", borderRadius: "8px", border: "2px solid",
+                        borderColor: tipAmount === t && customTip === "" ? "#2196F3" : "#ccc",
+                        background: tipAmount === t && customTip === "" ? "#e3f2fd" : "#fff",
+                        cursor: "pointer", fontWeight: "bold",
+                      }}>
+                      {t === 0 ? "Geen fooi" : `€${t}`}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "1rem" }}>
+                  <label style={{ fontSize: "0.9rem" }}>Totaal incl. fooi:</label>
+                  <input
+                    type="number"
+                    min={total}
+                    step="0.50"
+                    placeholder={"€ " + total.toFixed(2)}
+                    value={customTip}
+                    onChange={e => {
+                      setCustomTip(e.target.value);
+                      setTipAmount(Math.max(0, (parseFloat(e.target.value) || 0) - total));
+                    }}
+                    style={{ width: "90px", padding: "0.4rem", borderRadius: "6px", border: "1px solid #ccc", fontSize: "0.95rem" }}
+                  />
+                </div>
+              </>
+            )}
 
             <div style={{ background: "#f5f5f5", borderRadius: "8px", padding: "0.75rem", marginBottom: "1rem" }}>
               <p style={{ margin: 0, fontSize: "0.9rem", color: "#555" }}>
@@ -395,11 +399,13 @@ export default function PaymentModal({ order, onConfirm, onCancel }: Props) {
                   Korting toegepast: −€{savings.toFixed(2)}
                 </p>
               )}
-              <p style={{ margin: "0.25rem 0 0", fontSize: "0.9rem", color: "#555" }}>
-                Fooi: <strong>€{tipAmount.toFixed(2)}</strong>
-              </p>
+              {selectedMethod === "pin" && (
+                <p style={{ margin: "0.25rem 0 0", fontSize: "0.9rem", color: "#555" }}>
+                  Fooi: <strong>€{tipAmount.toFixed(2)}</strong>
+                </p>
+              )}
               <p style={{ margin: "0.25rem 0 0", fontSize: "1rem", fontWeight: "bold" }}>
-                Totaal incl. fooi: €{(total + tipAmount).toFixed(2)}
+                {selectedMethod === "pin" ? "Totaal incl. fooi" : "Totaal"}: €{(total + (selectedMethod === "pin" ? tipAmount : 0)).toFixed(2)}
               </p>
             </div>
 

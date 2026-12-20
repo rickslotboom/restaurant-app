@@ -8,6 +8,6 @@
     "\\src\\hooks",
     "\\src\\types"
   ],
-  "SelectedNode": "\\src\\types\\index.ts",
+  "SelectedNode": "\\src\\components\\SplitPaymentModal.tsx",
   "PreviewInSolutionExplorer": false
 }
