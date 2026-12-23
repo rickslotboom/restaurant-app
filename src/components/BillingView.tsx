@@ -127,9 +127,12 @@ const sortedPaidTables = Object.entries(paidByTable).sort(([, aOrders], [, bOrde
       (sum, o) => sum + o.items.reduce((s, i) => s + i.price * i.qty, 0), 0
     );
 
-  const dayTotal = paidOrders.reduce(
-    (sum, o) => sum + o.items.reduce((s, i) => s + i.price * i.qty, 0), 0
-  );
+    const dayTotal = paidOrders.reduce((sum, o) => {
+    const itemsSubtotal = o.items.reduce((s, i) => s + i.price * i.qty, 0);
+    const orderPaidTotal = o.paidTotal ?? itemsSubtotal;
+    const orderTip = o.tip ?? 0;
+    return sum + (orderPaidTotal - orderTip);
+  }, 0);
 
   const formatTimestamp = (ts?: number) => {
     if (!ts) return "";
