@@ -33,15 +33,6 @@ type MenuContextValue = {
 
 const MenuContext = createContext<MenuContextValue | undefined>(undefined);
 
-const DEFAULT_CATEGORIES = [
-  "Ontbijt",
-  "Dranken",
-  "Soepen",
-  "Salades & Bowls",
-  "Lunch",
-  "Broodjes",
-];
-
 export const MenuProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [firestoreDishes, setFirestoreDishes] = useState<(Dish & { blocked?: boolean })[]>([]);
   const [firestoreCategories, setFirestoreCategories] = useState<{ id: string; name: string; order: number }[]>([]);
@@ -77,12 +68,8 @@ export const MenuProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }));
       cats.sort((a, b) => a.order - b.order);
       setFirestoreCategories(cats);
+      console.log("Aantal categorieën:", cats.length);
 
-      if (snapshot.empty) {
-        DEFAULT_CATEGORIES.forEach((name, i) => {
-          addDoc(collection(db, "categories"), { name, order: i });
-        });
-      }
     });
     return () => unsub();
   }, []);
