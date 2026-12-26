@@ -67,18 +67,7 @@ export const MenuProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         order: d.data().order ?? 0,
       }));
       cats.sort((a, b) => a.order - b.order);
-      setFirestoreCategories(cats);
-      console.log("Aantal categorieën:", cats.length);
-      // TIJDELIJK: duplicaten opruimen (na gebruik verwijderen)
-const seen = new Set<string>();
-cats.forEach((c) => {
-  if (seen.has(c.name)) {
-    deleteDoc(doc(db, "categories", c.id));
-  } else {
-    seen.add(c.name);
-  }
-});
-
+            setFirestoreCategories(cats);
     });
     return () => unsub();
   }, []);
@@ -102,8 +91,8 @@ cats.forEach((c) => {
     return [...staticItems, ...firestoreDishes];
   }, [firestoreDishes, blockedStatic]);
 
-  const categories = useMemo(
-    () => firestoreCategories.map((c) => c.name),
+    const categories = useMemo(
+    () => Array.from(new Set(firestoreCategories.map((c) => c.name))),
     [firestoreCategories]
   );
 
