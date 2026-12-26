@@ -69,6 +69,15 @@ export const MenuProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       cats.sort((a, b) => a.order - b.order);
       setFirestoreCategories(cats);
       console.log("Aantal categorieën:", cats.length);
+      // TIJDELIJK: duplicaten opruimen (na gebruik verwijderen)
+const seen = new Set<string>();
+cats.forEach((c) => {
+  if (seen.has(c.name)) {
+    deleteDoc(doc(db, "categories", c.id));
+  } else {
+    seen.add(c.name);
+  }
+});
 
     });
     return () => unsub();
